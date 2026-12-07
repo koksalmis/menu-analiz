@@ -1,0 +1,60 @@
+{
+  "restaurant_name": null,
+  "currency": "TRY",
+  "items": [
+    {
+      "name": "Dürüm Döner",
+      "category": "Döner",
+      "description": null,
+      "ingredients": [],
+      "variants": [
+        { "label": "100 g", "grams": 100, "price": 350, "highlight": null },
+        { "label": "125 g", "grams": 125, "price": 430, "highlight": null },
+        { "label": "150 g", "grams": 150, "price": 500, "highlight": null },
+        { "label": "200 g", "grams": 200, "price": 630, "highlight": null },
+        { "label": "250 g", "grams": 250, "price": 750, "highlight": null }
+      ]
+    },
+    {
+      "name": "Kaşarlı Dürüm Döner",
+      "category": "Döner",
+      "description": null,
+      "ingredients": [],
+      "variants": [
+        { "label": "100 g", "grams": 100, "price": 450, "highlight": null },
+        { "label": "125 g", "grams": 125, "price": 530, "highlight": null },
+        { "label": "150 g", "grams": 150, "price": 600, "highlight": null },
+        { "label": "200 g", "grams": 200, "price": 730, "highlight": "en çok tercih edilen" },
+        { "label": "250 g", "grams": 250, "price": 850, "highlight": null }
+      ]
+    },
+    {
+      "name": "Sandviç Döner",
+      "category": "Döner",
+      "description": null,
+      "ingredients": [],
+      "variants": [
+        { "label": "100 g", "grams": 100, "price": 350, "highlight": null },
+        { "label": "125 g", "grams": 125, "price": 430, "highlight": null },
+        { "label": "150 g", "grams": 150, "price": 500, "highlight": null },
+        { "label": "200 g", "grams": 200, "price": 630, "highlight": null },
+        { "label": "250 g", "grams": 250, "price": 750, "highlight": null }
+      ]
+    },
+    {
+      "name": "Tombik Döner",
+      "category": "Döner",
+      "description": null,
+      "ingredients": [],
+      "variants": [
+        { "label": "100 g", "grams": 100, "price": 350, "highlight": null },
+        { "label": "125 g", "grams": 125, "price": 430, "highlight": null },
+        { "label": "150 g", "grams": 150, "price": 500, "highlight": null },
+        { "label": "200 g", "grams": 200, "price": 630, "highlight": null },
+        { "label": "250 g", "grams": 250, "price": 750, "highlight": null }
+      ]
+    }
+  ],
+  "commentary": [],
+  "reading_notes": null
+}

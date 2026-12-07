@@ -48,23 +48,25 @@ Kullanıcı bir restoranın menüsünü uygulamaya verir, uygulama menüyü anal
 | Kod deposu | GitHub `koksalmis/menu-analiz` (private) | ✅ Kesin |
 | Yayın | Vercel (team: koksalmis' projects), GitHub push → otomatik deploy | ✅ Kesin |
 | Önce platform | Web, sonra iOS | ✅ Kesin |
-| Frontend/Backend çatısı | — | ⏳ Faz 1 başında karar verilecek |
-| AI sağlayıcı | — | ⏳ Karar verilecek |
-| Veritabanı (paylaşımlı analizler) | — | ⏳ Karar verilecek |
+| Frontend/Backend çatısı | Next.js (App Router, v16) + TypeScript + Tailwind; backend = Route Handler (`/api/analyze`) | ✅ Kesin |
+| AI sağlayıcı | Claude (Anthropic API, `@anthropic-ai/sdk`), model `claude-opus-5-5`, yapılandırılmış çıktı (zod şeması), ret durumunda sunucu tarafı yedek model (`fallbacks: "default"`) | ✅ Kesin |
+| Veritabanı (paylaşımlı analizler) | Faz 1'de yok (analiz anlık). Faz 2'de önbellek için Supabase (Postgres) düşünülüyor | ✅ Faz 1 için kesin |
+| Arayüz dili | Türkçe + İngilizce (sağ üstte TR/EN, varsayılan tarayıcı dili). Metinler `src/lib/i18n.ts` | ✅ Kesin |
+| Test | Vitest; hesap motoru `docs/ornekler/*.json` üzerinden test edilir (`npm test`) | ✅ Kesin |
 
 ## 4. Açık sorular
 
 - Kullanıcı girişi olacak mı, yoksa anonim mi başlıyoruz?
 - Paylaşımlı analizin tazelik süresi ne olmalı (ör. 7 gün)?
 - Mekan eşleştirmede hangi sinyal birincil olacak?
-- Arayüz dili: yalnızca Türkçe mi, Türkçe + İngilizce mi?
 
 ## 5. Örnek veri
 
 `docs/ornekler/` altında gerçek menü fotoğrafları ve beklenen analiz sonuçları durur.
 Bunlar ileride test verisi olarak kullanılacak.
 
-- `doner-menu-1.jpg` → beklenen analiz: `doner-menu-1.md`
+- `doner-menu-1.jpg` → beklenen analiz: `doner-menu-1.md`, LLM'den beklenen yapılandırılmış veri: `doner-menu-1.json`
+  (`src/lib/analysis.test.ts` bu JSON'dan beklenen analizi doğrular).
 
 ## 6. Çalışma düzeni
 
@@ -74,22 +76,31 @@ Bunlar ileride test verisi olarak kullanılacak.
 
 ## 7. Mevcut durum ve sıradaki adımlar
 
-Son güncelleme: 2026-12-07 (mobil Claude oturumundan Claude Code CLI'a devir)
+Son güncelleme: 2026-12-07
+
+**Kod yapısı (Faz 1 iskeleti)**
+- `src/lib/menu-schema.ts` — LLM çıktısının zod şeması (ürün, porsiyon/gram, fiyat, öne çıkarma notu, içerik, nitel yorumlar).
+- `src/lib/extract.ts` — Claude çağrısı (görsel → şema). Matematik yok.
+- `src/lib/analysis.ts` — saf hesap: gram başı fiyat, marjinal fiyat, en ucuz gram, "öne çıkan yerine bir üstü",
+  sabit ek ücret (ör. kaşar +100 TL), aynı fiyatlı ürünler.
+- `src/lib/i18n.ts` — TR/EN metinler ve tespitlerin cümleye çevrilmesi. `src/lib/use-lang.ts` dil tercihi.
+- `src/app/api/analyze/route.ts` — POST (multipart `image`, `lang`) → `{ menu, analysis }`. Hata kodları: `no_image`, `bad_type`,
+  `too_large`, `refusal`, `truncated`, `unparsed`, `upstream`.
+- `src/components/menu-analyzer.tsx` — tek sayfa arayüz. Fotoğraf tarayıcıda ~2000 px JPEG'e küçültülür (Vercel 4,5 MB gövde sınırı).
 
 **Durum**
-- Bu klasör git deposu; `main` dalı GitHub'a (`https://github.com/koksalmis/menu-analiz`, private) pushlandı.
-  İçerikte henüz kod yok: sadece doküman ve örnek veri.
+- Faz 1 iskeleti `worktree-faz1-mvp` dalında; build, lint ve testler geçiyor.
+- Gerçek AI çağrısı henüz denenmedi (geliştirme makinesinde Anthropic anahtarı yok).
 - Vercel: hesap `koksalmis`, team `koksalmis' projects` (`team_AwkZILLEjMLL4AeI09fZBmMz`), Hobby plan.
-  GitHub hesabı Vercel'e bağlı. Bu repo için Vercel projesi **henüz oluşturulmadı**.
+  Bu repo için Vercel projesi **henüz oluşturulmadı**.
 
 **Sıradaki adımlar**
-1. ~~Git kurulumu + ilk push~~ ✅ (2026-12-07)
-2. Faz 1 için teknik kararları ver (çatı, AI sağlayıcı, veritabanı), §3'teki tabloyu güncelle.
-   Kullanıcıya kısa seçenekler sunup onay al.
-3. Web MVP iskeletini kur: fotoğraf yükleme → backend'de AI ile menüyü yapılandırılmış veriye çevirme →
-   kodda gram başı/marjinal fiyat hesabı → sonuç ekranı. `docs/ornekler/doner-menu-1` beklenen sonucu vermeli.
-4. Repoyu Vercel'e bağla (dashboard'dan "Import Project" ya da `vercel link`), AI anahtarını Vercel ortam değişkeni olarak ekle.
-5. Her adımda bu dosyayı ve Değişiklik Günlüğü'nü güncelle.
+1. ~~Git kurulumu + ilk push~~ ✅
+2. ~~Faz 1 teknik kararları~~ ✅
+3. ~~Web MVP iskeleti~~ ✅ — dalı `main`'e birleştir.
+4. Repoyu Vercel'e bağla, `ANTHROPIC_API_KEY`'i Vercel ortam değişkeni olarak ekle.
+5. `doner-menu-1.jpg` ile canlı uçtan uca deneme; LLM çıktısını `doner-menu-1.json` ile karşılaştır.
+6. Her adımda bu dosyayı ve Değişiklik Günlüğü'nü güncelle.
 
 ## 8. Değişiklik Günlüğü
 
@@ -97,3 +108,6 @@ Son güncelleme: 2026-12-07 (mobil Claude oturumundan Claude Code CLI'a devir)
   (döner menüsü + beklenen analiz) eklendi.
 - **2026-12-07** — CLI'a devir için "Mevcut durum ve sıradaki adımlar" bölümü eklendi.
 - **2026-12-07** — Git deposu kuruldu (`main`), ilk commit GitHub'a pushlandı. §7 durumu güncellendi.
+- **2026-12-07** — Faz 1 kararları: Next.js + TS, Claude (Anthropic API), veritabanı Faz 2'ye, arayüz TR + EN.
+  Web MVP iskeleti kuruldu: fotoğraf yükleme → Claude ile yapılandırılmış veri → kodda gram/marj hesabı → sonuç ekranı.
+  Döner örneği için JSON fikstür + Vitest testleri eklendi.
