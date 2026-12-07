@@ -37,8 +37,8 @@ Kullanıcı bir restoranın menüsünü uygulamaya verir, uygulama menüyü anal
 ## 2. Yol haritası
 
 - [x] **Faz 0:** Repo + bu doküman
-- [ ] **Faz 1:** Web MVP (fotoğraf yükle → analiz → sonuç ekranı), Vercel'de yayında
-- [ ] **Faz 2:** Kamera + QR girdisi, paylaşımlı analiz önbelleği
+- [x] **Faz 1:** Web MVP (fotoğraf yükle → analiz → sonuç ekranı), Vercel'de yayında (`menu-analiz.vercel.app`)
+- [ ] **Faz 2:** ~~Çoklu fotoğraf~~ ✅, ~~QR girdisi~~ ✅, paylaşımlı analiz önbelleği
 - [ ] **Faz 3:** iOS uygulaması
 
 ## 3. Teknik kararlar
@@ -52,6 +52,8 @@ Kullanıcı bir restoranın menüsünü uygulamaya verir, uygulama menüyü anal
 | AI sağlayıcı | Claude (Anthropic API, `@anthropic-ai/sdk`), model `claude-opus-5-5`, yapılandırılmış çıktı (zod şeması), ret durumunda sunucu tarafı yedek model (`fallbacks: "default"`) | ✅ Kesin |
 | Veritabanı (paylaşımlı analizler) | Faz 1'de yok (analiz anlık). Faz 2'de önbellek için Supabase (Postgres) düşünülüyor | ✅ Faz 1 için kesin |
 | Arayüz dili | Türkçe + İngilizce (sağ üstte TR/EN, varsayılan tarayıcı dili). Metinler `src/lib/i18n.ts` | ✅ Kesin |
+| Çoklu fotoğraf | Tek analizde en fazla 8 fotoğraf, hepsi tek menü sayılır. Toplam ~4,2 MB bütçe fotoğraflara bölünür, tarayıcı küçültür | ✅ Kesin |
+| QR | Tarayıcıda kamera + jsQR ile okuma ya da link yapıştırma. Sunucu linki kendisi çeker (`safe-fetch.ts`: yalnız http/https, özel IP'ler engelli, 15 sn, 20 MB). İçerik: görsel → görsel, PDF → PDF, HTML → görünen metin + gömülü JSON; metin yoksa sayfadaki PDF/görseller. JS ile çizilen sayfalar okunamaz → kullanıcıdan ekran görüntüsü istenir | ✅ Kesin |
 | Test | Vitest; hesap motoru `docs/ornekler/*.json` üzerinden test edilir (`npm test`) | ✅ Kesin |
 
 ## 4. Açık sorular
@@ -80,27 +82,31 @@ Son güncelleme: 2026-12-07
 
 **Kod yapısı (Faz 1 iskeleti)**
 - `src/lib/menu-schema.ts` — LLM çıktısının zod şeması (ürün, porsiyon/gram, fiyat, öne çıkarma notu, içerik, nitel yorumlar).
-- `src/lib/extract.ts` — Claude çağrısı (görsel → şema). Matematik yok.
+- `src/lib/extract.ts` — Claude çağrısı (kaynak → şema; akışlı, `max_tokens` 64k). Kaynak türleri: fotoğraflar, PDF, web sayfası metni. Matematik yok.
+- `src/lib/safe-fetch.ts`, `src/lib/html-to-text.ts`, `src/lib/menu-source.ts` — QR linkini güvenli çekme ve modele verilecek kaynağa çevirme.
+- `src/lib/respond.ts` — iki route'un ortak "oku + analiz et + hata kodu" akışı.
 - `src/lib/analysis.ts` — saf hesap: gram başı fiyat, marjinal fiyat, en ucuz gram, "öne çıkan yerine bir üstü",
   sabit ek ücret (ör. kaşar +100 TL), aynı fiyatlı ürünler.
 - `src/lib/i18n.ts` — TR/EN metinler ve tespitlerin cümleye çevrilmesi. `src/lib/use-lang.ts` dil tercihi.
-- `src/app/api/analyze/route.ts` — POST (multipart `image`, `lang`) → `{ menu, analysis }`. Hata kodları: `no_image`, `bad_type`,
-  `too_large`, `refusal`, `truncated`, `unparsed`, `upstream`.
-- `src/components/menu-analyzer.tsx` — tek sayfa arayüz. Fotoğraf tarayıcıda ~2000 px JPEG'e küçültülür (Vercel 4,5 MB gövde sınırı).
+- `src/app/api/analyze/route.ts` — POST (multipart, 1-8 adet `image` + `lang`) → `{ menu, analysis }`.
+- `src/app/api/analyze-url/route.ts` — POST JSON `{ url, lang }` → `{ menu, analysis }`.
+- Hata kodları (`src/lib/i18n.ts` `errors`): `no_image`, `bad_type`, `too_large`, `too_many`, `bad_url`, `fetch_failed`,
+  `qr_unreadable`, `unsupported`, `no_menu`, `refusal`, `truncated`, `unparsed`, `upstream`, `network`.
+- `src/components/menu-analyzer.tsx` — tek sayfa arayüz, iki sekme: Fotoğraf (çoklu) / QR-Link. `qr-scanner.tsx` kamera ile QR okur.
 
 **Durum**
-- Faz 1 iskeleti `worktree-faz1-mvp` dalında; build, lint ve testler geçiyor.
-- Gerçek AI çağrısı henüz denenmedi (geliştirme makinesinde Anthropic anahtarı yok).
-- Vercel: hesap `koksalmis`, team `koksalmis' projects` (`team_AwkZILLEjMLL4AeI09fZBmMz`), Hobby plan.
-  Bu repo için Vercel projesi **henüz oluşturulmadı**.
+- Faz 1 canlıda: `https://menu-analiz.vercel.app` (Vercel projesi `menu-analiz`, `ANTHROPIC_API_KEY` yalnızca Production ortamında).
+- Vercel Deployment Protection açık: `*.vercel.app` adresleri yalnız Vercel'e girişli ekip üyelerine açık.
+- QR + çoklu fotoğraf `feat/qr-menu` dalında; birim testleri ve AI'sız duman testleri geçiyor, gerçek AI ile henüz denenmedi.
+- Not: Vercel'e ortam değişkeni eklenince ya da değişince **Redeploy** gerekir.
 
 **Sıradaki adımlar**
-1. ~~Git kurulumu + ilk push~~ ✅
-2. ~~Faz 1 teknik kararları~~ ✅
-3. ~~Web MVP iskeleti~~ ✅ — dalı `main`'e birleştir.
-4. Repoyu Vercel'e bağla, `ANTHROPIC_API_KEY`'i Vercel ortam değişkeni olarak ekle.
-5. `doner-menu-1.jpg` ile canlı uçtan uca deneme; LLM çıktısını `doner-menu-1.json` ile karşılaştır.
-6. Her adımda bu dosyayı ve Değişiklik Günlüğü'nü güncelle.
+1. `feat/qr-menu` PR'ını birleştir, canlıda gerçek bir QR menü + çok sayfalı fotoğrafla dene.
+   (Preview deploy'larda anahtar yok; istenirse `ANTHROPIC_API_KEY` Preview ortamına da eklenir.)
+2. Paylaşımlı analiz önbelleği (Faz 2): QR URL'si birincil anahtar olabilir. Veritabanı kararı (Supabase).
+3. JS ile çizilen QR menü sayfaları için çözüm (ör. headless tarayıcı ya da sağlayıcıya özel API'ler) — gerçek örneklerle karar ver.
+4. Herkese açık yayın için Deployment Protection kararı.
+5. Her adımda bu dosyayı ve Değişiklik Günlüğü'nü güncelle.
 
 ## 8. Değişiklik Günlüğü
 
@@ -111,3 +117,6 @@ Son güncelleme: 2026-12-07
 - **2026-12-07** — Faz 1 kararları: Next.js + TS, Claude (Anthropic API), veritabanı Faz 2'ye, arayüz TR + EN.
   Web MVP iskeleti kuruldu: fotoğraf yükleme → Claude ile yapılandırılmış veri → kodda gram/marj hesabı → sonuç ekranı.
   Döner örneği için JSON fikstür + Vitest testleri eklendi.
+- **2026-12-07** — Faz 1 Vercel'de canlıya alındı (PR #1).
+- **2026-12-07** — QR / link girdisi (kamera ile QR okuma, güvenli link çekme, HTML/PDF/görsel kaynakları) ve
+  tek analizde 8'e kadar fotoğraf eklendi. Claude çağrısı akışlı hale getirildi. Yeni birim testleri.

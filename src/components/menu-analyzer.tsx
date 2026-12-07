@@ -3,8 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { Analysis, ItemAnalysis } from "@/lib/analysis";
 import { describeInsight, fmtMoney, fmtPerGram, t, type ErrorKey, type Lang } from "@/lib/i18n";
-import { resizeForUpload } from "@/lib/resize-image";
+import { MAX_IMAGES } from "@/lib/limits";
+import { UPLOAD_BUDGET, resizeForUpload } from "@/lib/resize-image";
 import { setLang, useLang } from "@/lib/use-lang";
+import { QrScanner } from "./qr-scanner";
 
 type State =
   | { status: "idle" }
@@ -12,34 +14,24 @@ type State =
   | { status: "error"; error: ErrorKey }
   | { status: "done"; analysis: Analysis };
 
+type Photo = { file: File; url: string };
+type Tab = "photos" | "qr";
+
 export function MenuAnalyzer() {
   const lang = useLang();
   const d = t(lang);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [file, setFile] = useState<File | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
-
-  function choose(f: File) {
-    if (preview) URL.revokeObjectURL(preview);
-    setFile(f);
-    setPreview(URL.createObjectURL(f));
-    setState({ status: "idle" });
-  }
+  const [tab, setTab] = useState<Tab>("photos");
   const [state, setState] = useState<State>({ status: "idle" });
+  const loading = state.status === "loading";
 
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
 
-  async function analyze() {
-    if (!file) return setState({ status: "error", error: "no_image" });
+  async function submit(request: () => Promise<Response>) {
     setState({ status: "loading" });
     try {
-      const blob = await resizeForUpload(file).catch(() => file);
-      const body = new FormData();
-      body.append("image", blob, "menu.jpg");
-      body.append("lang", lang);
-      const res = await fetch("/api/analyze", { method: "POST", body });
+      const res = await request();
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         const code = json?.error as ErrorKey | undefined;
@@ -62,40 +54,56 @@ export function MenuAnalyzer() {
       </header>
 
       <section className="flex flex-col gap-3 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
-        <input
-          ref={inputRef}
-          type="file"
-          accept="image/*"
-          className="hidden"
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) choose(f);
-          }}
-        />
-        {preview ? (
-          // eslint-disable-next-line @next/next/no-img-element -- yerel blob önizlemesi
-          <img src={preview} alt="" className="max-h-72 w-full rounded-xl object-contain bg-zinc-100 dark:bg-zinc-900" />
-        ) : null}
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => inputRef.current?.click()}
-            className="flex-1 rounded-xl border border-zinc-300 px-4 py-3 text-sm font-medium hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-900"
-          >
-            {file ? d.change : d.pick}
-          </button>
-          <button
-            type="button"
-            onClick={analyze}
-            disabled={!file || state.status === "loading"}
-            className="flex-1 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
-          >
-            {d.analyze}
-          </button>
+        <div className="grid grid-cols-2 gap-1 rounded-xl bg-zinc-100 p-1 text-sm font-medium dark:bg-zinc-900">
+          {(["photos", "qr"] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setTab(k)}
+              aria-pressed={tab === k}
+              className={`rounded-lg py-2 ${tab === k ? "bg-white shadow-sm dark:bg-zinc-800" : "text-zinc-600 dark:text-zinc-400"}`}
+            >
+              {k === "photos" ? d.tabPhotos : d.tabQr}
+            </button>
+          ))}
         </div>
-        {state.status === "loading" ? (
-          <p className="animate-pulse text-sm text-zinc-600 dark:text-zinc-400">{d.analyzing}</p>
-        ) : null}
+
+        {tab === "photos" ? (
+          <PhotosInput
+            lang={lang}
+            disabled={loading}
+            onError={(error) => setState({ status: "error", error })}
+            onChange={() => !loading && setState({ status: "idle" })}
+            onSubmit={(photos) =>
+              submit(async () => {
+                const budget = UPLOAD_BUDGET / photos.length;
+                const body = new FormData();
+                for (const [i, p] of photos.entries()) {
+                  const blob = await resizeForUpload(p.file, budget).catch(() => p.file);
+                  body.append("image", blob, `menu-${i + 1}.jpg`);
+                }
+                body.append("lang", lang);
+                return fetch("/api/analyze", { method: "POST", body });
+              })
+            }
+          />
+        ) : (
+          <QrInput
+            lang={lang}
+            disabled={loading}
+            onSubmit={(url) =>
+              submit(() =>
+                fetch("/api/analyze-url", {
+                  method: "POST",
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify({ url, lang }),
+                }),
+              )
+            }
+          />
+        )}
+
+        {loading ? <p className="animate-pulse text-sm text-zinc-600 dark:text-zinc-400">{d.analyzing}</p> : null}
         {state.status === "error" ? (
           <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">
             {d.errors[state.error]}
@@ -105,6 +113,168 @@ export function MenuAnalyzer() {
 
       {state.status === "done" ? <Results analysis={state.analysis} lang={lang} /> : null}
     </main>
+  );
+}
+
+const primaryBtn =
+  "flex-1 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-40";
+const secondaryBtn =
+  "flex-1 rounded-xl border border-zinc-300 px-4 py-3 text-sm font-medium hover:bg-zinc-50 disabled:opacity-40 dark:border-zinc-700 dark:hover:bg-zinc-900";
+
+function PhotosInput({
+  lang,
+  disabled,
+  onSubmit,
+  onError,
+  onChange,
+}: {
+  lang: Lang;
+  disabled: boolean;
+  onSubmit: (photos: Photo[]) => void;
+  onError: (e: ErrorKey) => void;
+  onChange: () => void;
+}) {
+  const d = t(lang);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [photos, setPhotos] = useState<Photo[]>([]);
+
+  function add(files: File[]) {
+    const room = MAX_IMAGES - photos.length;
+    if (files.length > room) onError("too_many");
+    else onChange();
+    const added = files.slice(0, Math.max(0, room)).map((file) => ({ file, url: URL.createObjectURL(file) }));
+    setPhotos((prev) => [...prev, ...added]);
+  }
+
+  function remove(i: number) {
+    URL.revokeObjectURL(photos[i].url);
+    setPhotos((prev) => prev.filter((_, j) => j !== i));
+    onChange();
+  }
+
+  return (
+    <>
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          add(Array.from(e.target.files ?? []));
+          e.target.value = "";
+        }}
+      />
+      {photos.length > 0 ? (
+        <>
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+            {photos.map((p, i) => (
+              <div key={p.url} className="relative">
+                {/* eslint-disable-next-line @next/next/no-img-element -- yerel blob önizlemesi */}
+                <img src={p.url} alt="" className="aspect-[3/4] w-full rounded-lg bg-zinc-100 object-cover dark:bg-zinc-900" />
+                <span className="absolute left-1 top-1 rounded bg-black/60 px-1.5 text-xs text-white">{i + 1}</span>
+                <button
+                  type="button"
+                  onClick={() => remove(i)}
+                  disabled={disabled}
+                  aria-label={d.remove}
+                  className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-black/60 text-sm text-white"
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
+          <p className="text-xs text-zinc-500">{d.photoCount(photos.length, MAX_IMAGES)}</p>
+        </>
+      ) : null}
+      <div className="flex gap-2">
+        <button
+          type="button"
+          onClick={() => inputRef.current?.click()}
+          disabled={disabled || photos.length >= MAX_IMAGES}
+          className={secondaryBtn}
+        >
+          {photos.length > 0 ? d.addMore : d.pick}
+        </button>
+        <button
+          type="button"
+          onClick={() => onSubmit(photos)}
+          disabled={disabled || photos.length === 0}
+          className={primaryBtn}
+        >
+          {d.analyze}
+        </button>
+      </div>
+    </>
+  );
+}
+
+function QrInput({ lang, disabled, onSubmit }: { lang: Lang; disabled: boolean; onSubmit: (url: string) => void }) {
+  const d = t(lang);
+  const [url, setUrl] = useState("");
+  const [scanning, setScanning] = useState(false);
+  const [cameraDenied, setCameraDenied] = useState(false);
+  const [scanned, setScanned] = useState(false);
+
+  return (
+    <>
+      {scanning ? (
+        <QrScanner
+          hint={d.scanning}
+          onResult={(text) => {
+            setScanning(false);
+            setUrl(text);
+            setScanned(true);
+            onSubmit(text);
+          }}
+          onError={() => {
+            setScanning(false);
+            setCameraDenied(true);
+          }}
+        />
+      ) : null}
+      <button
+        type="button"
+        onClick={() => {
+          setCameraDenied(false);
+          setScanning((s) => !s);
+        }}
+        disabled={disabled}
+        className={secondaryBtn}
+      >
+        {scanning ? d.stopScan : d.scanQr}
+      </button>
+      {cameraDenied ? <p className="text-xs text-amber-700 dark:text-amber-400">{d.cameraDenied}</p> : null}
+      <form
+        className="flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (url.trim()) onSubmit(url.trim());
+        }}
+      >
+        <input
+          type="text"
+          inputMode="url"
+          autoComplete="off"
+          value={url}
+          onChange={(e) => {
+            setUrl(e.target.value);
+            setScanned(false);
+          }}
+          placeholder={d.urlPlaceholder}
+          className="min-w-0 flex-[2] rounded-xl border border-zinc-300 bg-transparent px-3 py-3 text-sm dark:border-zinc-700"
+        />
+        <button type="submit" disabled={disabled || !url.trim()} className={primaryBtn}>
+          {d.analyze}
+        </button>
+      </form>
+      {scanned ? (
+        <p className="truncate text-xs text-zinc-500">
+          {d.found} {url}
+        </p>
+      ) : null}
+    </>
   );
 }
 
